@@ -151,6 +151,56 @@ def append_rewind(root, source, spec, parents):
     return jobs
 
 
+def stress_jobs(root, source, spec):
+    worker = "repetition_delayed_query.py"
+    scorer = "repetition_delayed_loop_stress.py"
+    jobs = []
+    for pair_index, group in enumerate(spec.get("stress", [])):
+        label = f"S{pair_index:02d}"
+        model = spec["models"]["Qwen3.5-0.8B"]["path"]
+        conditions = ("periodic", "permuted")
+        panels = {c: verified(group[c]["path"], group[c]["sha256"]) for c in conditions}
+        data = {c: load(panel) for c, panel in panels.items()}
+        labels = {c: data[c]["stress"] for c in conditions}
+        if (any(labels[c]["condition"] != c for c in conditions)
+                or any(labels["periodic"][k] != labels["permuted"][k] for k in ("minimum", "source_panel_sha256"))):
+            raise ValueError("Stress panels do not share the same source and suffix length")
+        size = group["max_cases"]
+        width = group.get("shard_size", 8)
+        if not 1 <= width <= 8 or not 1 <= size <= min(len(p["panels"]["eval"]) for p in data.values()):
+            raise ValueError("Stress shard or total sample size is outside its paired panels")
+        reports = {c: [] for c in conditions}
+        for index, condition in enumerate(conditions):
+            panel = str(panels[condition])
+            technical = []
+
+            def shard(split, start, count, draws, cap, deps):
+                name = f"{label}-{condition}-{split}-{start:03d}"
+                args = ["run", "--panel", panel, "--model", model, "--data", spec["data"], "--split", split,
+                        "--start", str(start), "--count", str(count), "--draws", str(draws), "--cap", str(cap),
+                        "--deadline", str(DEADLINE)]
+                priority = 0 if split == "canary" else group.get("priority", 8)
+                eta = 210 if split == "canary" else group["eta"]
+                jobs.extend(pair(root, source, name, "stress-" + condition, worker, args, model, panel,
+                                 priority, eta, deps, preferred=(start // width + index) % len(spec["devices"])))
+                return name + "-score"
+
+            for start in range(2):
+                technical.append(shard("canary", start, 1, 1, 128, ()))
+            for start in range(0, size, width):
+                reports[condition].append(shard("eval", start, min(size - start, width), 2, 512, technical))
+        args = ["summarize", "--panels", *(str(panels[c]) for c in conditions)]
+        dependencies = []
+        for condition in conditions:
+            names = reports[condition]
+            dependencies.extend(names)
+            args += [f"--{condition}-reports", *(str(root / "jobs" / f"{n}.json") for n in names),
+                     f"--{condition}-sha256", *("{sha:" + n + "}" for n in names)]
+        jobs.append(job(root, source, f"{label}-summary", "stress-summary", scorer, args,
+                        gpu=False, priority=5, eta=120, deps=dependencies))
+    return jobs
+
+
 def publish(root, source, filename, jobs, reviewed):
     plan = root / "plans" / filename
     if plan.exists():
@@ -190,12 +240,18 @@ def compile_plan(root, source, spec, action):
         cfg = load(config)
         if cfg["host"] != spec["host"] or cfg["devices"] != spec["devices"] or cfg["deadline"] != DEADLINE:
             raise ValueError("Campaign allocation changed before append")
-        ledger = load(root / "baseline-parents.json")
-        verified(ledger["plan"]["plan"], ledger["plan"]["sha256"])
-        jobs = append_rewind(root, source, spec, ledger["parents"])
-        if not jobs:
-            raise ValueError("Rewind append needs a verified development canary source")
-        declared = publish(root, source, "plan-01-rewind.json", jobs, pins)
+        if action == "rewind":
+            ledger = load(root / "baseline-parents.json")
+            verified(ledger["plan"]["plan"], ledger["plan"]["sha256"])
+            jobs = append_rewind(root, source, spec, ledger["parents"])
+            if not jobs:
+                raise ValueError("Rewind append needs a verified development canary source")
+            declared = publish(root, source, "plan-01-rewind.json", jobs, pins)
+        else:
+            jobs = stress_jobs(root, source, spec)
+            if not jobs:
+                raise ValueError("Stress append needs two matched frozen panels")
+            declared = publish(root, source, "plan-02-stress.json", jobs, pins)
     print(json.dumps(declared), flush=True)
 
 
@@ -237,13 +293,13 @@ def report_finished(root, source):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("inventory", "baselines", "rewind", "launch", "snapshot", "seal", "report"))
+    p.add_argument("action", choices=("inventory", "baselines", "rewind", "stress", "launch", "snapshot", "seal", "report"))
     for field in ("root", "source", "spec"):
         p.add_argument("--" + field, type=Path)
     a = p.parse_args()
     if a.action == "inventory":
         print(json.dumps(inventory()))
-    elif a.action in ("baselines", "rewind"):
+    elif a.action in ("baselines", "rewind", "stress"):
         compile_plan(a.root, a.source, load(a.spec), a.action)
     elif a.action == "launch":
         subprocess.run([sys.executable, "-B", str(a.source / "repetition_followup_queue.py"), "launch",

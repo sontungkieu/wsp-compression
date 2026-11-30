@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from repetition_mediation_queue import digest
-from repetition_rewind_campaign import append_rewind, baseline_jobs
+from repetition_rewind_campaign import append_rewind, baseline_jobs, stress_jobs
 
 
 class RewindCampaignTest(unittest.TestCase):
@@ -50,3 +50,21 @@ class RewindCampaignTest(unittest.TestCase):
         self.spec["panels"] += self.spec["panels"]
         with self.assertRaisesRegex(ValueError, "Repeated source"):
             baseline_jobs(self.root, self.source, self.spec)
+
+    def test_stress_summary_uses_both_checksum_dependencies(self):
+        paired = {"max_cases": 2, "shard_size": 2, "eta": 360}
+        for condition in ("periodic", "permuted"):
+            path = self.root / f"{condition}.json"
+            path.write_text(json.dumps({"stress": {"condition": condition, "minimum": 256,
+                                                   "source_panel_sha256": "a" * 64},
+                                        "panels": {"eval": [0, 1]}}))
+            paired[condition] = {"path": str(path), "sha256": digest(path)}
+        self.spec["stress"] = [paired]
+        jobs = stress_jobs(self.root, self.source, self.spec)
+        summary = jobs[-1]
+        self.assertEqual(summary["kind"], "cpu")
+        self.assertEqual(len(summary["deps"]), 2)
+        for score in summary["deps"]:
+            self.assertIn("{sha:" + score + "}", summary["argv"])
+            evaluator = next(x for x in jobs if x["id"] == score.removesuffix("-score"))
+            self.assertEqual(len(evaluator["deps"]), 2)

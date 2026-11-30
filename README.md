@@ -631,6 +631,8 @@ against pinned panels and the verified GPU roster of the assigned workload.
 Each evaluation replay depends on the source rollout and its profile's
 technical canary score. Sealing closes admission, and `report` checks the
 release and completed shard receipts before aggregating available results.
+The `stress` append pairs periodic and permuted held-out blocks behind their
+own technical canaries and summarizes them with score digests from both arms.
 `repetition_delayed_loop_stress.py` adds periodic and order-permuted
 scratchpads to paired records, matching the appended token multiset and
 final motif. The scoring comparison measures both correct-plus-EOS and
