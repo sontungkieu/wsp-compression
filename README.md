@@ -621,6 +621,16 @@ two periods. The guard redistributes ordinary token mass and preserves the
 local probabilities of phase closure and stopping. Its `score` action
 checks branch parity and records both motif return and downstream outcomes.
 
+`repetition_phase_rewind.py` takes checksum-verified exact-cycle prefixes
+and replaces convolution or matrix cache states with those from an earlier
+phase-aligned prefix of the same trace. Its core profile keeps the receiver's
+attention cache and forces the same closing marker. Its other profiles test
+rewind depth or continuation from the same first motif token.
+`repetition_delayed_loop_stress.py` adds periodic and order-permuted
+scratchpads to paired records, matching the appended token multiset and
+final motif. The scoring comparison measures both correct-plus-EOS and
+the rate at which both record values are read correctly.
+
 ## Interpretation
 
 ARC-Easy uses an explicit zero-shot answer-continuation likelihood protocol.
