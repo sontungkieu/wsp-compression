@@ -626,6 +626,11 @@ and replaces convolution or matrix cache states with those from an earlier
 phase-aligned prefix of the same trace. Its core profile keeps the receiver's
 attention cache and forces the same closing marker. Its other profiles test
 rewind depth or continuation from the same first motif token.
+`repetition_rewind_campaign.py` compiles bounded baseline and rewind plans
+against pinned panels and the verified GPU roster of the assigned workload.
+Each evaluation replay depends on the source rollout and its profile's
+technical canary score. Sealing closes admission, and `report` checks the
+release and completed shard receipts before aggregating available results.
 `repetition_delayed_loop_stress.py` adds periodic and order-permuted
 scratchpads to paired records, matching the appended token multiset and
 final motif. The scoring comparison measures both correct-plus-EOS and
